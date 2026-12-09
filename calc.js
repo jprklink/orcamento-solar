@@ -166,7 +166,10 @@
         const comSolar = Math.max((C - auto - comp) * M + comp * fioBAno, consMin * 12 * M) + ip * 12;
         custoMin = comSolar;
         fluxo = semSolar - comSolar;
-        extra = { autoconsumo: auto, injetada, compensada: comp, fioBPago: comp * fioBAno, fioBkWh: fioBAno };
+        const energiaRede = (C - auto - comp) * M;
+        const minimo = consMin * 12 * M;
+        extra = { autoconsumo: auto, injetada, compensada: comp, fioBPago: comp * fioBAno, fioBkWh: fioBAno, fioBPct: fioBPct(anoInicio + a - 1),
+          energiaRede, minimo, minimoAplicado: energiaRede + comp * fioBAno < minimo, iluminacaoAno: ip * 12, semSolar };
       }
       saldo += fluxo; econ += fluxo;
       s = a === 1 ? fluxo : s * (1 + tma) + fluxo;

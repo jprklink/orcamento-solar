@@ -1,7 +1,7 @@
 /* Orçamento Solar — Elétrica Ponte
    Tudo fica salvo neste aparelho (localStorage). Backup em arquivo pelo menu Ajustes. */
 'use strict';
-const VERSAO = '1.2.0';
+const VERSAO = '1.3.0';
 const C = window.Calc;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -119,13 +119,24 @@ function calcular(o) {
     ligacao: o.uc.ligacao, disjuntor: o.uc.disjuntor, tensao: o.uc.tensao, consumoMinimo: o.uc.consumoMinimo,
     lat: o.local && o.local.lat, areaDisponivel: o.uc.area
   });
+  const dimDe = op => {
+    const pot = C.num(op.potModulo), n = C.num(op.numModulos);
+    if (pot == null && n == null) return dim;
+    const P = pot != null ? pot : C.num(o.dim.potModulo);
+    const nn = n != null ? n : (P ? Math.round(dim.sel.kwp * 1000 / P) : 0);
+    return C.dimensionar({
+      potModulo: P, perdas: o.dim.perdas, ucs: o.ucs, irradiacao: o.local ? o.local.irr : [], numModulos: nn, simulacao: 2,
+      ligacao: o.uc.ligacao, disjuntor: o.uc.disjuntor, tensao: o.uc.tensao, consumoMinimo: o.uc.consumoMinimo, lat: o.local && o.local.lat, areaDisponivel: o.uc.area
+    });
+  };
   const fins = o.opcoes.map(op => {
-    const f = C.financeiro({ custos: op.custos, aumentoTarifa: o.fin.aumentoTarifa, reducaoEficiencia: o.fin.reducaoEficiencia, tma: o.fin.tma, tarifa: o.uc.tarifa, iluminacao: o.uc.iluminacao, modo: o.fin.modo, anoInicio: o.fin.anoInicio, simultaneidade: op.simultaneidade != null ? op.simultaneidade : o.fin.simultaneidade, tusd: o.fin.tusd, fioBParte: o.fin.fioBParte, bateriaKwh: C.TIPOS_OPCAO[op.tipo] && C.TIPOS_OPCAO[op.tipo].bateria ? op.bateriaKwh : 0 }, dim);
-    f.opcao = op; return f;
+    const dimOp = dimDe(op);
+    const f = C.financeiro({ custos: op.custos, aumentoTarifa: o.fin.aumentoTarifa, reducaoEficiencia: o.fin.reducaoEficiencia, tma: o.fin.tma, tarifa: o.uc.tarifa, iluminacao: o.uc.iluminacao, modo: o.fin.modo, anoInicio: o.fin.anoInicio, simultaneidade: op.simultaneidade != null ? op.simultaneidade : o.fin.simultaneidade, tusd: o.fin.tusd, fioBParte: o.fin.fioBParte, bateriaKwh: C.TIPOS_OPCAO[op.tipo] && C.TIPOS_OPCAO[op.tipo].bateria ? op.bateriaKwh : 0 }, dimOp);
+    f.opcao = op; f.dim = dimOp; f.proprio = dimOp !== dim; return f;
   });
   const fin = fins[o.opcaoAtiva] || fins[0];
   const precos = fins.filter(f => f.custo && f.opcao.incluir !== false).map(f => f.custo);
-  return { dim, fin, fins, aPartirDe: precos.length ? Math.min(...precos) : 0 };
+  return { dim, dimBase: dim, fin, fins, aPartirDe: precos.length ? Math.min(...precos) : 0 };
 }
 
 /* ---------- navegação ---------- */
@@ -182,7 +193,7 @@ function telaLista() {
         <div class="card-orc-cab"><span class="num">#${String(o.numero).padStart(3, '0')}</span><span class="status st-${o.status}">${STATUS[o.status]}</span></div>
         <h3>${esc(o.cliente.nome || 'Sem nome')}</h3>
         <p class="sub">${esc(nomeBonito(o.cliente.cidade))}${o.cliente.uf ? ' – ' + esc(o.cliente.uf) : ''} · ${dataBR(o.atualizado)}</p>
-        <div class="card-orc-num"><div><b>${fmt(r.dim.sel.kwp, 2)}</b><small>kWp</small></div><div><b>${r.dim.sel.modulos || 0}</b><small>módulos</small></div><div><b>${r.aPartirDe ? fmtR(r.aPartirDe, 0) : '—'}</b><small>${r.fins.filter(f => f.opcao.incluir !== false).length > 1 ? 'a partir de · ' + r.fins.filter(f => f.opcao.incluir !== false).length + ' opções' : 'investimento'}</small></div></div>
+        <div class="card-orc-num"><div><b>${fmt(r.fin.dim.sel.kwp, 2)}</b><small>kWp</small></div><div><b>${r.fin.dim.sel.modulos || 0}</b><small>módulos</small></div><div><b>${r.aPartirDe ? fmtR(r.aPartirDe, 0) : '—'}</b><small>${r.fins.filter(f => f.opcao.incluir !== false).length > 1 ? 'a partir de · ' + r.fins.filter(f => f.opcao.incluir !== false).length + ' opções' : 'investimento'}</small></div></div>
       </article>`; }).join('') || `<div class="vazio">${orcamentos.length ? 'Nenhum orçamento encontrado.' : 'Nenhum orçamento ainda. Toque em <b>Novo orçamento</b> para começar.'}</div>`}
     </div>
   </section>`;
@@ -269,12 +280,12 @@ function salvarAgora() { clearTimeout(salvarTimer); if (atual) salvarTudo(); }
 /* Painel lateral com o resumo do orçamento */
 function atualizarPainel() {
   const p = $('#painel'); if (!p) return;
-  const { dim, fin } = calcular(atual);
+  const { fin } = calcular(atual); const dim = fin.dim;
   const pend = pendencias(atual, dim, fin);
   const mini = $('#miniResumo');
   if (mini) mini.innerHTML = `<b>${fmt(dim.sel.kwp, 2)} kWp</b><span>${dim.sel.modulos || 0} mód.</span><span>${fin.custo ? fmtR(fin.custo, 0) : 'sem preço'}</span><span>${fin.payback ? C.textoPayback(fin.payback) : ''}</span>${pend.length ? `<i title="${esc(pend.map(x => x.txt).join(' · '))}">${pend.length}</i>` : '<em>✓</em>'}`;
   p.innerHTML = `
-    <div class="painel-kwp"><b>${fmt(dim.sel.kwp, 2)}</b> kWp<small>${dim.sel.modulos || 0} módulos de ${fmt(atual.dim.potModulo)} W</small></div>
+    <div class="painel-kwp"><b>${fmt(dim.sel.kwp, 2)}</b> kWp<small>${dim.sel.modulos || 0} módulos de ${fmt(fin.proprio && C.num(fin.opcao.potModulo) ? fin.opcao.potModulo : atual.dim.potModulo)} W${atual.opcoes.length > 1 ? ' · ' + esc(fin.opcao.nome) : ''}</small></div>
     <dl class="painel-lista">
       <div><dt>Consumo médio</dt><dd>${fmt(dim.mediaMensal)} kWh/mês</dd></div>
       <div><dt>Geração média</dt><dd>${fmt(dim.geracaoMediaMensal)} kWh/mês</dd></div>
@@ -485,6 +496,9 @@ function formFin() {
     <div class="grade">
       ${campo('Nome da opção', `opcoes.${i}.nome`, 'txt', { cls: 'larg', ph: 'Ex.: Inversor string' })}
       ${selecao('Tipo', `opcoes.${i}.tipo`, Object.entries(C.TIPOS_OPCAO).map(([k, v]) => [k, v.nome]))}
+      ${campo('Potência da placa nesta opção', `opcoes.${i}.potModulo`, 'num', { sufixo: 'W', ph: fmt(C.num(o.dim.potModulo)), ajuda: 'Vazio = a mesma da aba Sistema' })}
+      ${campo('Nº de placas nesta opção', `opcoes.${i}.numModulos`, 'num', { sufixo: 'un', ph: String(calcular(o).fins[i].dim.sel.modulos || ''), ajuda: 'Vazio = mesma potência (kWp) do sistema' })}
+      <div class="campo larg"><div class="sistema-opcao" id="sisOpcao"></div></div>
       ${campo('Inversor / microinversor', `opcoes.${i}.inversorDesc`, 'txt', { ph: 'Marca e modelo' })}
       ${campo('Quantidade', `opcoes.${i}.inversorQtd`, 'num', { sufixo: 'un' })}
       ${ehBat ? campo('Bateria', `opcoes.${i}.bateriaDesc`, 'txt', { ph: 'Marca e modelo' }) + campo('Capacidade da bateria', `opcoes.${i}.bateriaKwh`, 'num', { sufixo: 'kWh' }) : ''}
@@ -546,8 +560,10 @@ function formFin() {
   atualizarFin();
 }
 function atualizarFin() {
-  const o = atual; const { dim, fin, fins } = calcular(o);
-  const op = fin.opcao;
+  const o = atual; const { fin, fins, dimBase } = calcular(o);
+  const dim = fin.dim; const op = fin.opcao;
+  if ($('#sisOpcao')) $('#sisOpcao').innerHTML = `<b>${fmt(dim.sel.kwp, 2)} kWp</b> · ${dim.sel.modulos} placas de ${fmt(C.num(op.potModulo) || C.num(o.dim.potModulo))} W · ${fmt(dim.geracaoMediaMensal)} kWh/mês (${fmtP(dim.sel.relacao, 0)} do consumo) · ${fmt(dim.sel.area, 1)} m²${fin.proprio ? ` <span class="tag">diferente do sistema base: ${fmt(dimBase.sel.kwp, 2)} kWp</span>` : ''}`;
+  if ($(`[data-p="opcoes.${o.opcaoAtiva}.numModulos"]`) && C.num(op.numModulos) == null) $(`[data-p="opcoes.${o.opcaoAtiva}.numModulos"]`).placeholder = String(dim.sel.modulos || '');
   $('#totalCusto').innerHTML = `<span>Custo total do sistema instalado</span><b>${fmtR(fin.custo)}</b><small>${fin.precoWp ? fmtR(fin.precoWp) + ' por Wp' : ''}</small>`;
   // chips com preço atualizado
   $$('[data-op]').forEach(b => { const f = fins[+b.dataset.op]; b.querySelector('small').textContent = f.custo ? fmtR(f.custo, 0) : 'sem preço'; b.querySelector('b').textContent = f.opcao.nome || 'Opção'; });
@@ -561,10 +577,13 @@ function atualizarFin() {
       <p class="dica">Escala da Lei 14.300: 60% em 2026, 75% em 2027, 90% em 2028. De 2029 em diante a regra ainda será definida pela ANEEL; o app considera 100%.</p>` : '<p class="dica">⚠ Modelo antigo: não desconta o Fio B e considera que todo excedente vira economia. Use só para comparar com orçamentos antigos.</p>';
   const ativos = fins;
   $('#compOpcoes').innerHTML = `<table class="tab-comp"><thead><tr><th></th>${ativos.map((f, k) => `<th class="${k === o.opcaoAtiva ? 'ativa' : ''}">${esc(f.opcao.nome)}${f.opcao.incluir === false ? '<br><small>(fora da proposta)</small>' : ''}</th>`).join('')}</tr></thead><tbody>
+    <tr><td>Sistema</td>${ativos.map(f => `<td>${fmt(f.dim.sel.kwp, 2)} kWp<br><small>${f.dim.sel.modulos} × ${fmt(C.num(f.opcao.potModulo) || C.num(o.dim.potModulo))} W</small></td>`).join('')}</tr>
+    <tr><td>Geração média</td>${ativos.map(f => `<td>${fmt(f.dim.geracaoMediaMensal)} kWh/mês</td>`).join('')}</tr>
     <tr><td>Investimento</td>${ativos.map(f => `<td><b>${f.custo ? fmtR(f.custo, 0) : '—'}</b></td>`).join('')}</tr>
     <tr><td>R$/Wp</td>${ativos.map(f => `<td>${f.precoWp ? fmtR(f.precoWp) : '—'}</td>`).join('')}</tr>
     <tr><td>Economia no 1º ano</td>${ativos.map(f => `<td>${fmtR(f.anos[0].fluxo, 0)}</td>`).join('')}</tr>
     <tr><td>Conta prevista após</td>${ativos.map(f => `<td>${fmtR(lei ? f.anos[0].custoMinimo / 12 : f.contaApos, 0)}/mês</td>`).join('')}</tr>
+    ${lei ? `<tr><td>Fio B · 1º ano</td>${ativos.map(f => `<td>${fmtR(f.anos[0].fioBPago / 12, 0)}/mês</td>`).join('')}</tr>` : ''}
     <tr><td>Payback</td>${ativos.map(f => `<td>${f.custo ? C.textoPayback(f.payback) : '—'}</td>`).join('')}</tr>
     <tr><td>TIR</td>${ativos.map(f => `<td>${f.tir != null ? fmtP(f.tir, 1) : '—'}</td>`).join('')}</tr>
     <tr><td>Economia em 25 anos</td>${ativos.map(f => `<td>${fmtR(f.economia25, 0)}</td>`).join('')}</tr>
@@ -630,11 +649,13 @@ function formProposta() {
   </section>
   <section class="bloco"><h2>Textos livres</h2>
     <div class="grade">
+      <label class="check larg"><input type="checkbox" id="chkFioB" ${o.prop.mostrarFioB !== false ? 'checked' : ''}> Mostrar na proposta como fica a conta depois do solar (com o Fio B detalhado)</label>
       ${texto('Comentário na análise financeira', 'prop.comentario', { linhas: 2 })}
       ${texto('Observações / alterações combinadas', 'prop.observacoes', { linhas: 3 })}
     </div>
   </section>`;
   const refazer = () => { formProposta(); ligarCampos($('#form')); mudou(); };
+  $('#chkFioB').onchange = e => { o.prop.mostrarFioB = e.target.checked; mudou(); };
   $$('[data-incl]').forEach(c => c.onchange = () => { o.opcoes[+c.dataset.incl].incluir = c.checked; refazer(); });
   if ($('#selRecom')) $('#selRecom').onchange = e => { o.prop.recomendada = e.target.value || null; mudou(); };
   $('#btnAddExtra').onclick = () => { o.prop.extras.push({ produto: '', qtd: '' }); refazer(); };
@@ -667,6 +688,7 @@ function whatsapp() {
   const incl = fins.filter(f => f.opcao.incluir !== false && f.custo);
   const lei = o.fin.modo === 'lei14300';
   const linhasOp = incl.map(f => `${incl.length > 1 ? `\n*${f.opcao.nome}*${f.opcao.id === o.prop.recomendada ? ' ⭐ recomendada' : ''}\n` : '\n'}` +
+    (f.proprio ? `☀️ ${fmt(f.dim.sel.kwp, 2)} kWp (${f.dim.sel.modulos} placas de ${fmt(C.num(f.opcao.potModulo) || C.num(o.dim.potModulo))} W) · ${fmt(f.dim.geracaoMediaMensal)} kWh/mês\n` : '') +
     `💰 Investimento: *${fmtR(f.custo)}*${f.opcao.parcelado ? ' ou ' + f.opcao.parcelado : ''}\n` +
     `📉 Economia no 1º ano: ${fmtR(f.anos[0].fluxo, 0)} · conta prevista ${fmtR(lei ? f.anos[0].custoMinimo / 12 : f.contaApos, 0)}/mês\n` +
     `⏱️ Retorno: ${C.textoPayback(f.payback)} · 📈 25 anos: ${fmtR(f.economia25, 0)}`).join('\n');

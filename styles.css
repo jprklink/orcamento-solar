@@ -316,3 +316,10 @@ body { overflow-x: hidden; }
 .conta-item span { font-size: .93rem; }
 .conta-item.vazio { opacity: .5; }
 .conta-uc { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+.sistema-opcao { background: var(--sol-2); border-radius: 10px; padding: 9px 12px; font-size: .92rem; }
+.sistema-opcao .tag { display: inline-block; margin-left: 6px; font-size: .78rem; background: #fff; border-radius: 99px; padding: 1px 8px; color: #8a5a00; }
+.tab-comp td small { color: var(--suave); }
+.check.larg { grid-column: 1 / -1; font-weight: 500; }
+
+.r-inclui { font-size: 9pt; background: #f6f4fb; border-radius: 9px; padding: 8px 12px; margin: 8px 0; }
+.p-fiob td:nth-child(2) { text-align: left; }

@@ -24,7 +24,7 @@
   }
 
   function dados(o, r, f) {
-    const { dim, fin } = r;
+    const { fin } = r;
     const validade = new Date(o.prop.data + 'T12:00:00'); validade.setDate(validade.getDate() + (Number(o.prop.validadeDias) || 15));
     const vIso = `${validade.getFullYear()}-${String(validade.getMonth() + 1).padStart(2, '0')}-${String(validade.getDate()).padStart(2, '0')}`;
     const lei = o.fin.modo === 'lei14300';
@@ -33,11 +33,14 @@
     const rec = ops.find(x => x.opcao.id === o.prop.recomendada) || null;
     const principal = rec || ops.slice().filter(x => x.custo).sort((a, b) => a.custo - b.custo)[0] || ops[0] || fin;
     const contaApos = contaDe(principal);
+    const dim = principal.dim || r.dim;
+    const potDe = x => Calc.num(x.opcao.potModulo) || Calc.num(o.dim.potModulo);
+    const placasIguais = ops.every(x => x.dim.sel.modulos === ops[0].dim.sel.modulos && potDe(x) === potDe(ops[0]));
     const equip = x => [x.opcao.inversorDesc ? x.opcao.inversorDesc + (Number(x.opcao.inversorQtd) > 1 ? ' (' + x.opcao.inversorQtd + '×)' : '') : '', (Calc.TIPOS_OPCAO[x.opcao.tipo] || {}).bateria && Calc.num(x.opcao.bateriaKwh) ? 'Bateria ' + f.fmt(Calc.num(x.opcao.bateriaKwh), 1) + ' kWh' + (x.opcao.bateriaDesc ? ' — ' + x.opcao.bateriaDesc : '') : ''].filter(Boolean).join(' + ');
     const contaAntes = dim.mediaMensal * (Calc.num(o.uc.tarifa) || 0) + (Calc.num(o.uc.iluminacao) || 0);
     const local = [f.nomeBonito(o.cliente.cidade), o.cliente.uf].filter(Boolean).join(' – ');
     const composicao = [
-      [`Módulos fotovoltaicos ${f.fmt(o.dim.potModulo)} W${o.prop.moduloDesc ? ' — ' + o.prop.moduloDesc : ''}`, dim.sel.modulos],
+      placasIguais ? [`Módulos fotovoltaicos ${f.fmt(potDe(ops[0] || principal))} W${o.prop.moduloDesc ? ' — ' + o.prop.moduloDesc : ''}`, dim.sel.modulos] : [`Módulos fotovoltaicos${o.prop.moduloDesc ? ' — ' + o.prop.moduloDesc : ''}`, 'Conforme a opção'],
       ...(ops.length === 1 ? [[`${ops[0].opcao.nome}${ops[0].opcao.inversorDesc ? ' — ' + ops[0].opcao.inversorDesc : ''}`, ops[0].opcao.inversorQtd || 1], ...((Calc.TIPOS_OPCAO[ops[0].opcao.tipo] || {}).bateria && Calc.num(ops[0].opcao.bateriaKwh) ? [[`Bateria ${f.fmt(Calc.num(ops[0].opcao.bateriaKwh), 1)} kWh${ops[0].opcao.bateriaDesc ? ' — ' + ops[0].opcao.bateriaDesc : ''}`, 1]] : [])] : [['Inversor / bateria', 'Conforme a opção']]),
       ['Estrutura de fixação e materiais elétricos', 'Incluso'],
       ['Monitoramento da geração', 'Incluso'],
@@ -45,7 +48,7 @@
       ['Serviço de instalação', 'Incluso'],
       ...o.prop.extras.filter(x => x.produto).map(x => [x.produto, x.qtd || ''])
     ];
-    return { dim, fin: principal, ops, rec, lei, contaDe, equip, validade: f.dataBR(vIso), contaApos, contaAntes, local, composicao, num: String(o.numero).padStart(3, '0') };
+    return { dim, fin: principal, ops, rec, lei, contaDe, equip, potDe, placasIguais, validade: f.dataBR(vIso), contaApos, contaAntes, local, composicao, num: String(o.numero).padStart(3, '0') };
   }
 
   const rodape = (cfg, pag) => `<div class="p-rodape"><span>${cfg.empresa.nome} · ${[cfg.empresa.telefone, cfg.empresa.email, cfg.empresa.site].filter(Boolean).join(' · ')}</span><span>${pag}</span></div>`;
@@ -54,6 +57,7 @@
   function completa(o, r, cfg, f) {
     const d = dados(o, r, f); const { dim, fin } = d; const e = f.esc;
     const nota = () => `<p class="p-nota">Estimativas com base na irradiação solar média da cidade (CRESESB), rendimento do sistema de ${f.fmtP(dim.rendimento, 1)}, reajuste da tarifa de ${f.fmtP(Calc.num(o.fin.aumentoTarifa) || 0, 1)} ao ano e perda de eficiência dos módulos de ${f.fmtP(Calc.num(o.fin.reducaoEficiencia) || 0, 1)} ao ano.${d.lei ? ` Já descontado o Fio B da Lei 14.300 sobre a energia compensada (${f.fmtP(Calc.fioBPct(Calc.num(o.fin.anoInicio)), 0)} em ${o.fin.anoInicio}, subindo até 100% a partir de 2029), considerando ${f.fmtP(Calc.num(o.fin.simultaneidade) || 0, 0)} da geração consumida na hora.` : ''} A geração real varia com o clima, sombreamento e orientação do telhado.</p>`;
+    let nPag = 1; const pag = () => String(++nPag);
     const kpi = (rot, val, cls = '') => `<div class="p-kpi ${cls}"><small>${rot}</small><b>${val}</b></div>`;
     let h = '';
 
@@ -65,7 +69,7 @@
       <div class="capa-txt">
         <p class="capa-pre">Proposta comercial nº ${d.num}</p>
         <h1>Sistema de energia solar fotovoltaica</h1>
-        <p class="capa-kwp"><b>${f.fmt(dim.sel.kwp, 2)} kWp</b> · ${dim.sel.modulos} módulos · ${f.fmt(dim.geracaoMediaMensal)} kWh/mês</p>
+        <p class="capa-kwp"><b>${f.fmt(dim.sel.kwp, 2)} kWp</b> · ${d.placasIguais ? dim.sel.modulos + ' módulos · ' : ''}${f.fmt(dim.geracaoMediaMensal)} kWh/mês${d.placasIguais ? '' : ' · ' + d.ops.length + ' opções'}</p>
       </div>
       <dl class="capa-dados">
         <div><dt>Cliente</dt><dd>${e(o.cliente.nome)}</dd></div>
@@ -103,7 +107,7 @@
       ${titulo('Posso vender o excedente de energia?')}
       <p class="p-texto">Não. Pelo Sistema de Compensação de Energia Elétrica (Lei 14.300/2022), a energia que o sistema gera e não é usada na hora vai para a rede e vira <b>créditos em kWh</b>. Esses créditos abatem o consumo das contas seguintes — à noite, em dias nublados ou em outra unidade do mesmo titular — e valem por até <b>60 meses</b>.</p>
       <p class="p-texto">Pela mesma lei, sistemas conectados a partir de 2023 pagam, de forma gradual, uma parte do custo de uso da rede (Fio B) sobre a energia compensada. Mesmo assim, a geração própria continua reduzindo a maior parte da conta${d.lei ? ' — e os valores desta proposta já consideram essa cobrança' : ''}.</p>
-      ${rodape(cfg, '2')}
+      ${rodape(cfg, pag())}
     </section>`;
 
     // 3 — projeto
@@ -114,7 +118,7 @@
         ${kpi('Produção média', f.fmt(dim.geracaoMediaMensal) + ' kWh/mês')}
         ${kpi('Consumo médio', f.fmt(dim.mediaMensal) + ' kWh/mês')}
         ${kpi('Autonomia', f.fmtP(dim.geracaoMediaMensal / (dim.mediaMensal || 1), 0))}
-        ${kpi('Módulos', dim.sel.modulos + ' × ' + f.fmt(o.dim.potModulo) + ' W')}
+        ${kpi('Módulos', dim.sel.modulos + ' × ' + f.fmt(d.potDe(d.fin)) + ' W')}
         ${kpi('Área mínima', f.fmt(dim.sel.area, 1) + ' m²')}
         ${kpi('Geração anual', f.fmt(dim.sel.geracaoAnual) + ' kWh')}
         ${kpi('Tarifa considerada', f.fmtR(Calc.num(o.uc.tarifa), 2) + '/kWh')}
@@ -123,7 +127,7 @@
       ${Graficos.grafico({ rotulos: Calc.MESES, barras: [{ nome: 'Geração estimada', valores: dim.geracaoMensal, cor: SOL }, { nome: 'Consumo', valores: dim.consMes, cor: CINZA }], largura: 680, altura: 300, mostrarValores: true })}
       ${titulo('Composição do sistema')}
       <table class="p-tab"><thead><tr><th>Produto / serviço</th><th>Quantidade</th></tr></thead><tbody>${d.composicao.map(([p, q]) => `<tr><td>${e(p)}</td><td>${e(q)}</td></tr>`).join('')}</tbody></table>
-      ${rodape(cfg, '3')}
+      ${rodape(cfg, pag())}
     </section>`;
 
     // 4 — financeiro
@@ -134,10 +138,12 @@
       h += `<section class="pg">
       ${titulo('Opções de investimento')}
       <table class="p-comp"><thead><tr><th></th>${d.ops.map(x => `<th class="${x === d.rec ? 'rec' : ''}">${x === d.rec ? '<span class="selo">RECOMENDADA</span><br>' : ''}${e(x.opcao.nome)}${d.equip(x) ? `<small>${e(d.equip(x))}</small>` : ''}</th>`).join('')}</tr></thead><tbody>
+        ${!d.placasIguais ? linha('Sistema', x => f.fmt(x.dim.sel.kwp, 2) + ' kWp · ' + x.dim.sel.modulos + ' × ' + f.fmt(d.potDe(x)) + ' W') + linha('Geração média', x => f.fmt(x.dim.geracaoMediaMensal) + ' kWh/mês') : ''}
         ${linha('Investimento à vista', x => f.fmtR(x.custo, 0), 'forte')}
         ${d.ops.some(x => x.opcao.parcelado) ? linha('Parcelado', x => e(x.opcao.parcelado || '—')) : ''}
         ${linha('Economia no 1º ano', x => f.fmtR(x.anos[0].fluxo, 0))}
         ${linha('Conta prevista após', x => f.fmtR(d.contaDe(x), 0) + '/mês')}
+        ${d.lei ? linha('Fio B incluso na conta', x => f.fmtR(x.anos[0].fioBPago / 12, 0) + '/mês') : ''}
         ${linha('Tempo de retorno', x => Calc.textoPayback(x.payback), 'forte')}
         ${linha('Rentabilidade (TIR)', x => x.tir != null ? f.fmtP(x.tir, 1) + ' a.a.' : '—')}
         ${linha('Economia em 25 anos', x => f.fmtR(x.economia25, 0))}
@@ -150,10 +156,10 @@
       </div>
       ${o.prop.formaPagamento ? `<div class="p-caixa"><small>Forma de pagamento</small><p>${e(o.prop.formaPagamento).replace(/\n/g, '<br>')}</p></div>` : ''}
       ${titulo('Retorno do investimento (saldo acumulado)')}
-      ${Graficos.grafico({ rotulos: ['0', ...a.map(x => String(x.ano))], linhas: d.ops.map((x, k) => ({ nome: x.opcao.nome, valores: [-x.custo, ...x.anos.map(y => y.saldo)], cor: CORES[k % 4], pontos: false })), prefixo: 'R$ ', largura: 680, altura: 270, rotuloCada: 2 })}
+      ${Graficos.grafico({ rotulos: ['0', ...a.map(x => String(x.ano))], linhas: d.ops.map((x, k) => ({ nome: x.opcao.nome, valores: [-x.custo, ...x.anos.map(y => y.saldo)], cor: CORES[k % 4], pontos: false })), prefixo: 'R$ ', largura: 680, altura: 215, rotuloCada: 2 })}
       ${o.prop.comentario ? `<p class="p-texto p-coment">${e(o.prop.comentario)}</p>` : ''}
       ${nota()}
-      ${rodape(cfg, '4')}
+      ${rodape(cfg, pag())}
     </section>`;
     } else {
     h += `<section class="pg">
@@ -177,7 +183,37 @@
       ${Graficos.grafico({ rotulos: a.map(x => String(x.ano)), linhas: [{ nome: 'Economia com energia solar', valores: a.map(x => x.cenario1), cor: SOL, pontos: false }, { nome: 'Economia reinvestida (TMA ' + f.fmtP(Calc.num(o.fin.tma) || 0, 1) + ')', valores: a.map(x => x.cenario2), cor: ROXO, pontos: false }, { nome: 'Valor aplicado na TMA', valores: a.map(x => x.cenario3), cor: '#8a8a8a', pontos: false, tracejado: true }], prefixo: 'R$ ', largura: 680, altura: 240, rotuloCada: 2 })}
       ${o.prop.comentario ? `<p class="p-texto p-coment">${e(o.prop.comentario)}</p>` : ''}
       ${nota()}
-      ${rodape(cfg, '4')}
+      ${rodape(cfg, pag())}
+    </section>`;
+    }
+
+    // Sua conta depois do solar (Fio B)
+    if (d.lei && o.prop.mostrarFioB !== false) {
+      const ano0 = Calc.num(o.fin.anoInicio);
+      const mes = v => f.fmtR(v / 12, 0);
+      const col = (rot, fn, cls = '') => `<tr class="${cls}"><td>${rot}</td>${d.ops.map(x => `<td class="${x === d.rec ? 'rec' : ''}">${fn(x)}</td>`).join('')}</tr>`;
+      const fioBCheio = (Calc.num(o.fin.tusd) || 0) * (Calc.num(o.fin.fioBParte) || 0);
+      const anosFio = []; for (let a2 = ano0; a2 <= Math.max(ano0, 2029); a2++) anosFio.push(a2);
+      const algumMinimo = d.ops.some(x => x.anos[0].minimoAplicado);
+      h += `<section class="pg">
+      ${titulo('Sua conta de energia depois do solar')}
+      <p class="p-texto">Mesmo gerando a própria energia, a conta não zera. Ela passa a ter três partes: a energia que você ainda usa da rede (à noite, por exemplo, quando os créditos não cobrem tudo), o <b>Fio B</b> e a iluminação pública. Se a soma das duas primeiras ficar abaixo da <b>taxa mínima</b> da sua ligação (${f.fmt(dim.consumoMinimo)} kWh, ${e(o.uc.ligacao.toLowerCase())}), a distribuidora cobra a taxa mínima no lugar delas.</p>
+      <table class="p-comp p-conta"><thead><tr><th>Média por mês no 1º ano (${ano0})</th>${d.ops.map(x => `<th class="${x === d.rec ? 'rec' : ''}">${d.ops.length > 1 ? e(x.opcao.nome) : 'Com energia solar'}</th>`).join('')}</tr></thead><tbody>
+        ${col('Conta hoje, sem solar', x => mes(x.anos[0].semSolar))}
+        ${col('Energia ainda comprada da rede', x => mes(x.anos[0].energiaRede))}
+        ${col(`Fio B sobre a energia compensada (${f.fmtP(Calc.fioBPct(ano0), 0)})`, x => mes(x.anos[0].fioBPago) + `<br><small>${f.fmt(x.anos[0].compensada / 12)} kWh × ${f.fmtR(x.anos[0].fioBkWh, 3)}</small>`)}
+        ${algumMinimo ? col('Taxa mínima da ligação', x => x.anos[0].minimoAplicado ? mes(x.anos[0].minimo) + '<br><small>cobrada no lugar das duas linhas acima</small>' : '<small>não se aplica</small>') : ''}
+        ${col('Iluminação pública', x => mes(x.anos[0].iluminacaoAno))}
+        ${col('Conta prevista com solar', x => mes(x.anos[0].custoMinimo), 'forte')}
+        ${col('Economia por mês', x => mes(x.anos[0].fluxo), 'forte')}
+      </tbody></table>
+      ${titulo('O que é o Fio B?')}
+      <p class="p-texto">É a parte da tarifa que paga o uso da rede da distribuidora (postes, cabos e transformadores). Pela <b>Lei 14.300/2022</b>, quem conecta um sistema solar a partir de 2023 paga, sobre a energia que injeta na rede e depois usa como crédito, uma parte crescente desse custo. A energia consumida na hora em que é gerada não paga Fio B${d.ops.some(x => (Calc.TIPOS_OPCAO[x.opcao.tipo] || {}).bateria) ? ', e a guardada na bateria também não' : ''}.</p>
+      <table class="p-tab p-fiob"><thead><tr><th>Ano</th><th>Parte do Fio B cobrada</th><th>Valor estimado por kWh compensado</th></tr></thead><tbody>
+        ${anosFio.map(a2 => `<tr><td>${a2}${a2 >= 2029 ? ' em diante' : ''}</td><td>${f.fmtP(Calc.fioBPct(a2), 0)}${a2 >= 2029 ? ' (regra a definir pela ANEEL; estimamos 100%)' : ''}</td><td>${f.fmtR(fioBCheio * Calc.fioBPct(a2) * Math.pow(1 + (Calc.num(o.fin.aumentoTarifa) || 0), a2 - ano0), 3)}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="p-nota">Fio B ${Math.abs((Calc.num(o.fin.fioBParte) || 0) - Calc.FIO_B_PARTE_PADRAO) < 0.0005 ? 'da CPFL Piratininga' : 'da distribuidora'} estimado em ${f.fmtP(Calc.num(o.fin.fioBParte) || 0, 1)} da TUSD (${f.fmtR(Calc.num(o.fin.tusd) || 0, 3)}/kWh com impostos), conforme a tabela de compensação de energia (SCEE) homologada pela ANEEL. Valores reajustados pela previsão de aumento da tarifa de ${f.fmtP(Calc.num(o.fin.aumentoTarifa) || 0, 1)} ao ano. Consideramos que ${f.fmtP(Calc.num(o.fin.simultaneidade) || 0, 0)} da geração é consumida na hora. Os valores reais dependem dos seus hábitos de consumo e das regras e tarifas vigentes.</p>
+      ${rodape(cfg, pag())}
     </section>`;
     }
 
@@ -205,7 +241,7 @@
       <p class="p-agradece">Agradecemos a preferência e ficamos à disposição sempre que precisar.</p>
       <p class="p-localdata">${e(cfg.empresa.cidade)}, ${f.dataExtenso(o.prop.data)}</p>
       <div class="p-assin"><div><span></span>Contratante<br><small>${e(o.cliente.nome)}</small></div><div><span></span>Contratada<br><small>${e(cfg.empresa.nome)}${cfg.empresa.cnpj ? ' · CNPJ ' + e(cfg.empresa.cnpj) : ''}</small></div></div>
-      ${rodape(cfg, '5')}
+      ${rodape(cfg, pag())}
     </section>`;
     return `<div class="proposta">${h}</div>`;
   }
@@ -221,7 +257,7 @@
       </div>
       <div class="r-cols">
         <div>${titulo('Detalhamento do projeto')}
-          <table class="p-tab">${linha('Potência instalada', f.fmt(dim.sel.kwp, 2) + ' kWp')}${linha('Produção média mensal', f.fmt(dim.geracaoMediaMensal) + ' kWh')}${linha('Consumo médio mensal', f.fmt(dim.mediaMensal) + ' kWh')}${linha('Módulos fotovoltaicos', dim.sel.modulos + ' × ' + f.fmt(o.dim.potModulo) + ' W')}${linha('Área mínima necessária', f.fmt(dim.sel.area, 1) + ' m²')}${linha('Tarifa', f.fmtR(Calc.num(o.uc.tarifa)) + '/kWh')}${linha('Autonomia', f.fmtP(dim.geracaoMediaMensal / (dim.mediaMensal || 1), 0))}</table>
+          <table class="p-tab">${linha('Potência instalada', f.fmt(dim.sel.kwp, 2) + ' kWp')}${linha('Produção média mensal', f.fmt(dim.geracaoMediaMensal) + ' kWh')}${linha('Consumo médio mensal', f.fmt(dim.mediaMensal) + ' kWh')}${linha('Módulos fotovoltaicos', dim.sel.modulos + ' × ' + f.fmt(d.potDe(d.fin)) + ' W')}${linha('Área mínima necessária', f.fmt(dim.sel.area, 1) + ' m²')}${linha('Tarifa', f.fmtR(Calc.num(o.uc.tarifa)) + '/kWh')}${linha('Autonomia', f.fmtP(dim.geracaoMediaMensal / (dim.mediaMensal || 1), 0))}</table>
         </div>
         ${d.ops.length > 1 ? `<div>${titulo('Sua conta de energia')}
           <table class="p-tab">${linha('Conta média hoje', f.fmtR(d.contaAntes, 0) + '/mês')}${linha('Conta prevista após', 'de ' + f.fmtR(Math.min(...d.ops.map(d.contaDe)), 0) + ' a ' + f.fmtR(Math.max(...d.ops.map(d.contaDe)), 0) + '/mês')}${linha('Geração anual', f.fmt(dim.sel.geracaoAnual) + ' kWh')}${linha('Opções de sistema', d.ops.length)}</table>
@@ -231,12 +267,14 @@
         </div>`}
       </div>
       ${d.ops.length > 1 ? '' : Graficos.grafico({ rotulos: Calc.MESES, barras: [{ nome: 'Geração estimada (kWh)', valores: dim.geracaoMensal, cor: SOL }, { nome: 'Consumo (kWh)', valores: dim.consMes, cor: CINZA }], largura: 680, altura: 165 })}
-      ${titulo('Composição do sistema')}
-      <table class="p-tab"><thead><tr><th>Produto / serviço</th><th>Quantidade</th></tr></thead><tbody>${d.composicao.map(([p, q]) => `<tr><td>${e(p)}</td><td>${e(q)}</td></tr>`).join('')}<tr><td>Garantias</td><td>Inclusas</td></tr></tbody></table>
+      ${d.ops.length > 1 ? `<p class="r-inclui"><b>Todas as opções incluem:</b> ${d.placasIguais ? `${dim.sel.modulos} módulos de ${f.fmt(d.potDe(d.fin))} W${o.prop.moduloDesc ? ' (' + e(o.prop.moduloDesc) + ')' : ''}, ` : ''}estrutura de fixação e materiais elétricos, monitoramento da geração, projeto e homologação na distribuidora, instalação e garantias${o.prop.extras.filter(x => x.produto).length ? ', ' + o.prop.extras.filter(x => x.produto).map(x => e(x.produto)).join(', ') : ''}.</p>` : `${titulo('Composição do sistema')}
+      <table class="p-tab"><thead><tr><th>Produto / serviço</th><th>Quantidade</th></tr></thead><tbody>${d.composicao.map(([p, q]) => `<tr><td>${e(p)}</td><td>${e(q)}</td></tr>`).join('')}<tr><td>Garantias</td><td>Inclusas</td></tr></tbody></table>`}
       ${d.ops.length > 1 ? `${titulo('Opções de investimento')}<table class="p-comp"><thead><tr><th></th>${d.ops.map(x => `<th class="${x === d.rec ? 'rec' : ''}">${x === d.rec ? '<span class="selo">RECOMENDADA</span><br>' : ''}${e(x.opcao.nome)}${d.equip(x) ? `<small>${e(d.equip(x))}</small>` : ''}</th>`).join('')}</tr></thead><tbody>
+        ${!d.placasIguais ? `<tr><td>Sistema</td>${d.ops.map(x => `<td class="${x === d.rec ? 'rec' : ''}">${f.fmt(x.dim.sel.kwp, 2)} kWp<br><small>${x.dim.sel.modulos} × ${f.fmt(d.potDe(x))} W</small></td>`).join('')}</tr>` : ''}
         <tr class="forte"><td>Investimento à vista</td>${d.ops.map(x => `<td class="${x === d.rec ? 'rec' : ''}">${f.fmtR(x.custo, 0)}</td>`).join('')}</tr>
         ${d.ops.some(x => x.opcao.parcelado) ? `<tr><td>Parcelado</td>${d.ops.map(x => `<td class="${x === d.rec ? 'rec' : ''}">${e(x.opcao.parcelado || '—')}</td>`).join('')}</tr>` : ''}
         <tr><td>Economia no 1º ano</td>${d.ops.map(x => `<td class="${x === d.rec ? 'rec' : ''}">${f.fmtR(x.anos[0].fluxo, 0)}</td>`).join('')}</tr>
+        ${d.lei ? `<tr><td>Conta prevista (c/ Fio B)</td>${d.ops.map(x => `<td class="${x === d.rec ? 'rec' : ''}">${f.fmtR(d.contaDe(x), 0)}/mês</td>`).join('')}</tr>` : ''}
         <tr class="forte"><td>Retorno</td>${d.ops.map(x => `<td class="${x === d.rec ? 'rec' : ''}">${Calc.textoPayback(x.payback)}</td>`).join('')}</tr>
         <tr><td>Economia em 25 anos</td>${d.ops.map(x => `<td class="${x === d.rec ? 'rec' : ''}">${f.fmtR(x.economia25, 0)}</td>`).join('')}</tr>
       </tbody></table>` : `<div class="p-investimento">
