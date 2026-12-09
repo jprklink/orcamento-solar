@@ -815,7 +815,15 @@ function telaAjustes() {
 
 /* ---------- início ---------- */
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(e => console.warn('SW', e));
+  // versão nova instalada: recarrega uma vez (se nada estiver sendo digitado)
+  let recarregou = false; const tinhaVersao = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recarregou || !tinhaVersao) return; recarregou = true;
+    salvarAgora(); aviso('App atualizado'); setTimeout(() => location.reload(), 600);
+  });
+}
 window.addEventListener('beforeunload', salvarAgora);
 document.addEventListener('visibilitychange', () => { if (document.hidden) salvarAgora(); });
 carregarCidades().catch(() => {});
