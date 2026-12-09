@@ -1,7 +1,7 @@
 /* Orçamento Solar — Elétrica Ponte
    Tudo fica salvo neste aparelho (localStorage). Backup em arquivo pelo menu Ajustes. */
 'use strict';
-const VERSAO = '1.1.0';
+const VERSAO = '1.2.0';
 const C = window.Calc;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -169,6 +169,7 @@ function telaLista() {
   <section class="lista">
     <div class="lista-topo">
       <button class="btn btn-prim btn-grande" id="btnNovo">＋ Novo orçamento</button>
+      <label class="btn btn-grande">📄 Novo a partir da conta CPFL<input type="file" id="inContaNova" accept="application/pdf,.pdf" hidden></label>
       <div class="busca">
         <input type="search" id="busca" placeholder="Buscar cliente, cidade ou nº" value="${esc(filtro)}">
         <select id="filtroStatus"><option value="">Todos</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${filtroStatus === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -186,6 +187,11 @@ function telaLista() {
     </div>
   </section>`;
   $('#btnNovo').onclick = () => { const o = novoOrcamento(); orcamentos.push(o); salvarTudo(); ir('orc/' + o.id + '/cliente'); };
+  $('#inContaNova').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const o = novoOrcamento();
+    importarConta(f, o, () => { orcamentos.push(o); salvarTudo(); ir('orc/' + o.id + '/consumo'); });
+  };
   $('#busca').oninput = e => { filtro = e.target.value; const p = e.target.selectionStart; telaLista(); const b = $('#busca'); b.focus(); b.setSelectionRange(p, p); };
   $('#filtroStatus').onchange = e => { filtroStatus = e.target.value; telaLista(); };
   $$('.card-orc').forEach(c => c.onclick = () => ir('orc/' + c.dataset.id + '/cliente'));
@@ -313,6 +319,8 @@ function pendencias(o, dim, fin) {
 function formCliente() {
   const o = atual;
   $('#form').innerHTML = `
+  <section class="bloco bloco-conta"><div><b>Tem a conta de energia?</b><span>Importe o PDF da conta CPFL e eu preencho cliente, endereço, ligação, tarifa e o consumo dos últimos 12 meses.</span></div>
+    <label class="btn btn-prim">📄 Importar conta CPFL<input type="file" id="inConta" accept="application/pdf,.pdf" hidden></label></section>
   <section class="bloco"><h2>Dados do cliente</h2>
     <div class="grade">
       ${campo('Cliente', 'cliente.nome', 'txt', { cls: 'larg', ph: 'Nome ou razão social' })}
@@ -357,6 +365,10 @@ function formCliente() {
     info(); mudou();
   };
   carregarCidades().then(() => { preencherCidades(); if (!o.local && o.cliente.cidade) escolher(); info(); });
+  $('#inConta').onchange = e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    importarConta(f, o, () => { salvarTudo(); telaEditor(); });
+  };
   $('#selUF').onchange = () => { preencherCidades(); $('#inCidade').value = ''; escolher(); };
   $('#inCidade').addEventListener('input', escolher);
   info();
@@ -666,6 +678,72 @@ function whatsapp() {
   const tel = String(o.cliente.telefone || '').replace(/\D/g, '');
   const destino = tel ? (tel.length <= 11 ? '55' + tel : tel) : '';
   window.open(`https://wa.me/${destino}?text=${encodeURIComponent(t)}`, '_blank');
+}
+
+/* ---------- importar conta de energia ---------- */
+function modal(html) {
+  const fundo = document.createElement('div');
+  fundo.className = 'modal-fundo';
+  fundo.innerHTML = `<div class="modal">${html}</div>`;
+  document.body.appendChild(fundo);
+  return { el: fundo, fechar: () => fundo.remove() };
+}
+async function importarConta(arquivo, o, depois) {
+  const carregando = modal('<p class="carregando">Lendo a conta…</p>');
+  let r;
+  try {
+    const linhas = await Conta.extrairLinhas(arquivo);
+    r = Conta.lerConta(linhas);
+    await carregarCidades();
+  } catch (e) {
+    carregando.fechar(); console.error(e);
+    return aviso('Não consegui ler esse PDF: ' + (e.message || e), true);
+  }
+  carregando.fechar();
+  const temConsumo = o.ucs.some(u => C.num(u.media) != null || (u.meses || []).some(v => v != null));
+  const cid = r.uf && r.cidade ? acharCidade(r.uf, r.cidade) : null;
+  const tensao = r.tensao ? (r.tensao >= 200 ? 220 : 127) : null;
+  const itens = [
+    ['nome', 'Cliente', r.nome && nomeBonito(r.nome)],
+    ['endereco', 'Endereço', r.endereco && nomeBonito(r.endereco)],
+    ['cidade', 'Cidade', r.cidade && (nomeBonito(r.cidade) + ' – ' + r.uf + (r.cep ? ' · CEP ' + r.cep : '') + (r.cidade && !cid ? ' ⚠ não achei na base' : ''))],
+    ['ligacao', 'Ligação', r.ligacao && (r.ligacao.charAt(0) + r.ligacao.slice(1).toLowerCase() + (tensao ? ` · ${tensao} V` : ''))],
+    ['tarifa', 'Tarifa (TUSD + TE c/ impostos)', r.tarifa && fmtR(r.tarifa, 4) + '/kWh'],
+    ['tusd', 'TUSD c/ impostos (Fio B)', r.tusd && fmtR(r.tusd, 4) + '/kWh'],
+    ['iluminacao', 'Iluminação pública', r.iluminacao && fmtR(r.iluminacao) + '/mês'],
+    ['consumo', 'Consumo', r.media && `média ${fmt(r.media)} kWh/mês` + (r.historico.length ? ` (${r.historico.length} meses: ${r.historico.slice().reverse().map(h => C.MESES[h.mes] + '/' + String(h.ano).slice(2) + ' ' + fmt(h.kwh)).join(', ')})` : '')]
+  ];
+  const achou = itens.filter(i => i[2]);
+  const m = modal(`
+    <h2>Dados da conta${r.distribuidora ? ' · ' + esc(r.distribuidora) : ''}</h2>
+    ${r.classificacao ? `<p class="dica">${esc(r.classificacao)}${r.valorConta ? ' · conta de ' + fmtR(r.valorConta) : ''}</p>` : ''}
+    ${achou.length ? `<div class="conta-itens">${itens.map(([k, rot, v]) => `<label class="conta-item ${v ? '' : 'vazio'}"><input type="checkbox" data-k="${k}" ${v ? 'checked' : 'disabled'}><span><small>${rot}</small>${v ? esc(v) : 'não encontrado'}</span></label>`).join('')}</div>` : '<p class="txt-erro">Não encontrei dados nesse PDF. Ele é a conta em PDF da CPFL (não uma foto)?</p>'}
+    ${r.media && temConsumo ? `<div class="conta-uc"><label class="check"><input type="radio" name="ucDestino" value="substituir" checked> Substituir o consumo da UC 01</label><label class="check"><input type="radio" name="ucDestino" value="nova"> Adicionar como nova UC</label></div>` : ''}
+    ${r.avisos.length ? `<ul class="pendencias">${r.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+    <div class="linha-botoes"><button class="btn" id="mCancelar">Cancelar</button><span class="espaco"></span>${achou.length ? '<button class="btn btn-prim" id="mAplicar">Usar estes dados</button>' : ''}</div>`);
+  $('#mCancelar', m.el).onclick = m.fechar;
+  if (!achou.length) return;
+  $('#mAplicar', m.el).onclick = () => {
+    const usar = k => { const c = $(`[data-k="${k}"]`, m.el); return c && c.checked; };
+    if (usar('nome')) o.cliente.nome = nomeBonito(r.nome);
+    if (usar('endereco')) o.cliente.endereco = nomeBonito(r.endereco);
+    if (usar('cidade')) {
+      o.cliente.uf = r.uf; o.cliente.cidade = semAcento(r.cidade); if (r.cep) o.cliente.cep = r.cep;
+      o.local = cid ? { lat: cid[2], lon: cid[3], irr: cid[4].slice(), cidade: cid[0], uf: cid[1] } : null;
+    }
+    if (usar('ligacao')) { o.uc.ligacao = r.ligacao; if (tensao) o.uc.tensao = tensao; }
+    if (usar('tarifa')) o.uc.tarifa = +r.tarifa.toFixed(4);
+    if (usar('tusd')) o.fin.tusd = +r.tusd.toFixed(4);
+    if (usar('iluminacao')) o.uc.iluminacao = r.iluminacao;
+    if (usar('consumo')) {
+      const uc = { nome: 'UC ' + String(o.ucs.length + 1).padStart(2, '0'), media: r.media, meses: r.meses ? r.meses.slice() : Array(12).fill(null) };
+      const destino = (m.el.querySelector('[name="ucDestino"]:checked') || {}).value || 'substituir';
+      if (destino === 'nova' && o.ucs.length < 5) o.ucs.push(uc);
+      else { uc.nome = o.ucs[0].nome || 'UC 01'; o.ucs[0] = uc; }
+    }
+    o.atualizado = new Date().toISOString();
+    m.fechar(); aviso('Dados da conta aplicados — confira'); depois();
+  };
 }
 
 /* ---------- AJUSTES ---------- */

@@ -7,7 +7,8 @@ App para dimensionar, orçar e gerar a proposta de sistemas fotovoltaicos. Subst
 Funciona no computador e no celular, também sem internet. Para instalar como app: no Chrome/Android, menu ⋮ → *Instalar app*; no iPhone (Safari), Compartilhar → *Adicionar à Tela de Início*.
 
 ## Etapas
-1. **Cliente** — dados, cidade (puxa latitude, longitude e irradiação da base CRESESB da planilha), tarifa, iluminação pública, ligação, disjuntor, área.
+1. **Cliente** — dá para **importar o PDF da conta CPFL**: o app lê nome, endereço, cidade, ligação, tensão, tarifa (TUSD + TE com impostos), TUSD (para o Fio B), iluminação pública e o histórico de 12 meses, e mostra tudo para conferir antes de aplicar. Também dá para começar um orçamento direto da conta.
+   Além disso: dados, cidade (puxa latitude, longitude e irradiação da base CRESESB da planilha), tarifa, iluminação pública, ligação, disjuntor, área.
 2. **Consumo** — até 5 UCs, média ou mês a mês (dá para colar os 12 meses do histórico).
 3. **Sistema** — potência do módulo, perdas, as 3 simulações da planilha (100% do consumo, nº de módulos, % do consumo), gráfico geração × consumo.
 4. **Financeiro** — várias opções no mesmo orçamento (inversor string, microinversores, híbrido sem bateria, híbrido com bateria), cada uma com equipamentos e composição de preço próprios; R$/Wp, fluxo de caixa de 25 anos, TIR, VPL, payback, 3 cenários e comparativo entre as opções.
@@ -21,3 +22,6 @@ Os orçamentos ficam **só no aparelho** (nada vai para o GitHub). Use *Ajustes 
 
 ## Cálculos
 Conferidos com a planilha original (mesmo caso nos dois): dimensionamento, geração mensal, fluxo de caixa, TIR, VPL, payback e cenários dão o mesmo resultado. Arquivo `calc.js`.
+
+
+Leitor de PDF: [pdf.js](https://github.com/mozilla/pdf.js) (Apache 2.0, ver LICENSE-pdfjs.txt), roda no próprio aparelho — a conta não é enviada para lugar nenhum.

@@ -1,6 +1,6 @@
 /* Service worker: guarda o app no aparelho para funcionar sem internet */
-const CACHE = 'orcamento-solar-v1.1.0';
-const ARQUIVOS = ['./', './index.html', './styles.css', './calc.js', './graficos.js', './proposta.js', './app.js', './cidades.json', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './maskable-512.png', './apple-touch-icon.png'];
+const CACHE = 'orcamento-solar-v1.2.0';
+const ARQUIVOS = ['./', './index.html', './styles.css', './calc.js', './graficos.js', './proposta.js', './conta.js', './pdf.min.mjs', './pdf.worker.min.mjs', './app.js', './cidades.json', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
