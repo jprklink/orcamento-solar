@@ -1,7 +1,7 @@
 /* Orçamento Solar — Elétrica Ponte
    Tudo fica salvo neste aparelho (localStorage). Backup em arquivo pelo menu Ajustes. */
 'use strict';
-const VERSAO = '1.3.0';
+const VERSAO = '1.4.0';
 const C = window.Calc;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -55,6 +55,11 @@ function mesclar(base, extra) {
   return base;
 }
 const salvarTudo = () => gravarJSON(CHAVE, orcamentos);
+const excluidos = {
+  get lista() { return lerJSON('solar.excluidos', []); },
+  adicionar(id) { const l = this.lista; if (!l.includes(id)) { l.push(id); gravarJSON('solar.excluidos', l); } },
+  remover(id) { gravarJSON('solar.excluidos', this.lista.filter(x => x !== id)); }
+};
 const salvarConfig = () => gravarJSON(CHAVE_CFG, config);
 
 /* ---------- cidades e irradiação (base CRESESB da planilha) ---------- */
@@ -271,6 +276,7 @@ const acoesDepois = {};
 function mudou() {
   atual.atualizado = new Date().toISOString();
   clearTimeout(salvarTimer); salvarTimer = setTimeout(salvarAgora, 400);
+  agendarSinc();
   atualizarPainel();
   const fn = { consumo: atualizarConsumo, dimensionamento: atualizarDim, orcamento: atualizarFin }[aba];
   if (fn) fn();
@@ -298,6 +304,7 @@ function atualizarPainel() {
     </dl>
     ${pend.length ? `<ul class="pendencias">${pend.map(x => `<li class="${x.tipo || ''}">${x.txt}</li>`).join('')}</ul>` : '<p class="tudo-ok">✓ Pronto para gerar a proposta</p>'}
     <label class="campo"><span>Situação</span><div class="entrada"><select id="selStatus">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${atual.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></label>
+    ${atual.drive && atual.drive.pasta ? `<a class="link-drive" href="${Drive.linkPasta(atual)}" target="_blank" rel="noopener">📁 Abrir pasta no Google Drive</a>` : ''}
     <div class="painel-botoes">
       <button class="btn" id="btnDuplicar">Duplicar</button>
       <button class="btn btn-perigo" id="btnExcluir">Excluir</button>
@@ -306,11 +313,13 @@ function atualizarPainel() {
   $('#btnDuplicar').onclick = () => {
     const c = clone(atual); const n = novoOrcamento();
     Object.assign(c, { id: n.id, numero: n.numero, criado: n.criado, atualizado: n.atualizado, status: 'rascunho' });
-    c.prop.data = hoje(); c.opcoes.forEach(op => op.id = novaOpcao(op.tipo).id); c.prop.recomendada = null; orcamentos.push(c); salvarTudo(); aviso('Cópia criada (#' + String(c.numero).padStart(3, '0') + ')'); ir('orc/' + c.id + '/' + aba);
+    c.prop.data = hoje(); delete c.drive; c.opcoes.forEach(op => op.id = novaOpcao(op.tipo).id); c.prop.recomendada = null; orcamentos.push(c); salvarTudo(); aviso('Cópia criada (#' + String(c.numero).padStart(3, '0') + ')'); ir('orc/' + c.id + '/' + aba);
   };
   $('#btnExcluir').onclick = () => {
-    if (!confirm('Excluir o orçamento #' + atual.numero + (atual.cliente.nome ? ' de ' + atual.cliente.nome : '') + '? Isso não pode ser desfeito.')) return;
-    orcamentos = orcamentos.filter(x => x.id !== atual.id); salvarTudo(); atual = null; ir('lista');
+    const noDrive = Drive.info().ligado && atual.drive && atual.drive.pasta;
+    if (!confirm('Excluir o orçamento #' + atual.numero + (atual.cliente.nome ? ' de ' + atual.cliente.nome : '') + '?' + (noDrive ? '\n\nA pasta dele no Google Drive vai para a lixeira do Drive (dá para recuperar por 30 dias).' : ' Isso não pode ser desfeito.'))) return;
+    if (Drive.info().ligado) excluidos.adicionar(atual.id);
+    orcamentos = orcamentos.filter(x => x.id !== atual.id); salvarTudo(); atual = null; ir('lista'); agendarSinc(500);
   };
 }
 function pendencias(o, dim, fin) {
@@ -622,6 +631,11 @@ function formProposta() {
       <button class="btn btn-grande" id="btnPropResumo">📃 Proposta resumida (1 página)</button>
       <button class="btn btn-grande" id="btnWhats">💬 Resumo p/ WhatsApp</button>
     </div>
+    <div class="linha-botoes">
+      <button class="btn btn-grande" data-pdf="completa">${Drive.info().ligado ? '☁ Salvar no Drive' : '⬇ Baixar PDF'} · completa</button>
+      <button class="btn btn-grande" data-pdf="resumo">${Drive.info().ligado ? '☁ Salvar no Drive' : '⬇ Baixar PDF'} · 1 página</button>
+    </div>
+    <p class="dica" id="infoPdf">${Drive.info().ligado ? 'O PDF vai para a pasta do orçamento no Google Drive (substitui a versão anterior).' : 'Conecte o Google Drive (botão ☁ no topo) para salvar direto na pasta do cliente.'}</p>
   </section>
   <section class="bloco"><h2>Opções que entram na proposta</h2>
     <div class="lista-opcoes">${o.opcoes.map((op, k) => `<label class="check"><input type="checkbox" data-incl="${k}" ${op.incluir !== false ? 'checked' : ''}> <b>${esc(op.nome)}</b> <span>${fins[k].custo ? fmtR(fins[k].custo, 0) : 'sem preço'}</span></label>`).join('')}</div>
@@ -665,6 +679,35 @@ function formProposta() {
   $('#btnPropCompleta').onclick = () => imprimir('completa');
   $('#btnPropResumo').onclick = () => imprimir('resumo');
   $('#btnWhats').onclick = whatsapp;
+  $$('[data-pdf]').forEach(b => b.onclick = () => salvarPdf(b.dataset.pdf, b));
+}
+
+async function salvarPdf(tipo, botao) {
+  salvarAgora();
+  const r = calcular(atual);
+  if (!r.fins.some(f => f.opcao.incluir !== false)) return aviso('Marque pelo menos uma opção para entrar na proposta', true);
+  const o = atual; const textoBotao = botao.textContent; botao.disabled = true;
+  try {
+    const html = Proposta.gerar(tipo, o, r, config, { fmt, fmtR, fmtP, dataBR, dataExtenso, esc, nomeBonito });
+    const blob = await PdfGen.gerarPDF(html, (i, n) => { botao.textContent = `Gerando página ${i} de ${n}…`; });
+    const nome = `Proposta Solar ${String(o.numero).padStart(3, '0')} - ${o.cliente.nome || 'Cliente'}${tipo === 'resumo' ? ' (resumo)' : ''}.pdf`.replace(/[\\/:*?"<>|]/g, '-');
+    if (o.status === 'rascunho') { o.status = 'enviado'; o.atualizado = new Date().toISOString(); }
+    if (Drive.info().ligado) {
+      if (!Drive.tokenValido()) await Drive.reconectar();
+      botao.textContent = 'Enviando para o Drive…';
+      await sincronizarAgora(true);
+      const f = await Drive.enviarArquivo(o, 'proposta-' + tipo, nome, blob, 'application/pdf');
+      salvarTudo(); atualizarPainel();
+      $('#infoPdf').innerHTML = `✓ Salvo no Drive: <a href="${f.link}" target="_blank" rel="noopener">${esc(nome)}</a>`;
+      aviso('Proposta salva no Drive');
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      salvarTudo();
+    }
+  } catch (e) {
+    console.error(e); aviso('Não consegui gerar/enviar o PDF: ' + e.message, true);
+  } finally { botao.disabled = false; botao.textContent = textoBotao; }
 }
 
 function imprimir(tipo) {
@@ -700,6 +743,69 @@ function whatsapp() {
   const tel = String(o.cliente.telefone || '').replace(/\D/g, '');
   const destino = tel ? (tel.length <= 11 ? '55' + tel : tel) : '';
   window.open(`https://wa.me/${destino}?text=${encodeURIComponent(t)}`, '_blank');
+}
+
+/* ---------- Google Drive ---------- */
+let sincTimer = null;
+function agendarSinc(ms = 5000) {
+  clearTimeout(sincTimer);
+  sincTimer = setTimeout(() => { if (Drive.info().conectado) sincronizarAgora(true).catch(() => {}); }, ms);
+}
+async function sincronizarAgora(silencioso) {
+  salvarAgora();
+  const antes = atual && atual.id;
+  try {
+    const res = await Drive.sincronizar({
+      orcamentos, excluidos, aoMudar: res => {
+        salvarTudo();
+        if (res.baixados || res.novos || res.apagados) {
+          if (antes && !orcamentos.some(o => o.id === antes)) { atual = null; if (location.hash.includes(antes)) { ir('lista'); aviso('Este orçamento foi apagado em outro aparelho'); } }
+          if (antes && orcamentos.some(o => o.id === antes) && atual) { atual = orcamentos.find(o => o.id === antes); }
+          const focado = document.activeElement && document.activeElement.matches('input,textarea,select');
+          if (!focado) rotear();
+          if (!silencioso || res.novos || res.baixados) aviso(`Drive: ${res.novos ? res.novos + ' novo(s) ' : ''}${res.baixados ? res.baixados + ' atualizado(s) ' : ''}${res.enviados ? res.enviados + ' enviado(s)' : ''}`.trim());
+        }
+      }
+    });
+    salvarTudo();
+    if (!silencioso && res && !res.pulou && !(res.baixados || res.novos)) aviso(res.enviados ? `Drive: ${res.enviados} enviado(s)` : 'Drive em dia ✓');
+    return res;
+  } catch (e) {
+    if (!silencioso) aviso('Drive: ' + (e.relogar ? 'toque em ☁ para entrar de novo no Google' : e.message), true);
+    throw e;
+  }
+}
+function desenharBotaoDrive(inf) {
+  const b = $('#btnDrive'); if (!b) return;
+  const quando = inf.ultimo ? new Date(inf.ultimo).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  let cls = 'off', txt = '☁', tit = 'Conectar ao Google Drive';
+  if (inf.status === 'sincronizando' || inf.status === 'conectando') { cls = 'sinc'; tit = 'Sincronizando com o Drive…'; }
+  else if (inf.ligado && !inf.conectado) { cls = 'aviso'; tit = 'Toque para entrar de novo no Google'; }
+  else if (inf.status === 'erro') { cls = 'aviso'; tit = 'Drive: ' + inf.erro; }
+  else if (inf.conectado) { cls = 'ok'; tit = 'Drive sincronizado' + (quando ? ' · ' + quando : ''); }
+  b.className = 'topo-acao btn-drive ' + cls; b.title = tit; b.setAttribute('aria-label', tit); b.textContent = txt;
+}
+async function cliqueDrive() {
+  const inf = Drive.info();
+  try {
+    if (!inf.ligado) return telaConectarDrive();
+    if (!inf.conectado) { await Drive.reconectar(); }
+    await sincronizarAgora(false);
+  } catch (e) { if (e.message) aviso('Drive: ' + e.message, true); }
+}
+function telaConectarDrive() {
+  const m = modal(`
+    <h2>☁ Google Drive</h2>
+    <p>Ao conectar, cada orçamento ganha uma pasta dentro de <b>eletrica ponte › 2-FOTOVOLTAICO</b>, com os dados do orçamento, a conta CPFL importada e o PDF da proposta.</p>
+    <p>Entre com a mesma conta no tablet e no computador: o que você fizer num aparelho aparece no outro.</p>
+    <p class="dica">O app só enxerga os arquivos que ele mesmo cria (e a pasta que você escolher). Na primeira vez o Google pode avisar que o app "não foi verificado" — é o app da própria Elétrica Ponte; toque em <b>Continuar</b>. Se aparecer o seletor de pastas, escolha <b>2-FOTOVOLTAICO</b>.</p>
+    <div class="linha-botoes"><button class="btn" id="mCancelar">Agora não</button><span class="espaco"></span><button class="btn btn-prim" id="mConectar">Conectar ao Google Drive</button></div>`);
+  $('#mCancelar', m.el).onclick = m.fechar;
+  $('#mConectar', m.el).onclick = async () => {
+    m.fechar();
+    try { await Drive.conectar(); aviso('Drive conectado ✓'); await sincronizarAgora(false); rotear(); }
+    catch (e) { aviso('Não conectei: ' + e.message, true); }
+  };
 }
 
 /* ---------- importar conta de energia ---------- */
@@ -764,7 +870,8 @@ async function importarConta(arquivo, o, depois) {
       else { uc.nome = o.ucs[0].nome || 'UC 01'; o.ucs[0] = uc; }
     }
     o.atualizado = new Date().toISOString();
-    m.fechar(); aviso('Dados da conta aplicados — confira'); depois();
+    Drive.guardarArquivo(o.id, 'conta-' + Date.now(), new File([arquivo], 'Conta CPFL - ' + (arquivo.name || 'conta.pdf'), { type: 'application/pdf' })).catch(() => {});
+    m.fechar(); aviso('Dados da conta aplicados — confira' + (Drive.info().ligado ? ' (a conta vai para o Drive)' : '')); depois(); agendarSinc(1500);
   };
 }
 
@@ -793,6 +900,7 @@ function telaAjustes() {
     <label class="campo larg"><span>Nosso objetivo</span><textarea data-c="textos.objetivo" data-t="txt" rows="2">${esc(t.objetivo)}</textarea></label>
     <label class="campo larg"><span>Responsabilidades legais</span><textarea data-c="textos.responsabilidades" data-t="txt" rows="8">${esc(t.responsabilidades)}</textarea></label>
   </div><div class="linha-botoes"><button class="btn" id="btnTextosPadrao">Restaurar textos originais</button></div></section>
+  <section class="bloco"><h2>Google Drive</h2><div id="ajDrive"></div></section>
   <section class="bloco"><h2>Backup</h2>
     <p class="dica">Os orçamentos ficam guardados <b>só neste aparelho</b>. Faça backup de vez em quando e para passar para outro aparelho.</p>
     <div class="linha-botoes"><button class="btn btn-prim" id="btnExportar">⬇ Baixar backup</button><label class="btn">⬆ Restaurar backup<input type="file" id="inImportar" accept=".json,application/json" hidden></label></div>
@@ -832,6 +940,18 @@ function telaAjustes() {
     } catch (err) { aviso('Não consegui ler: ' + err.message, true); }
     e.target.value = '';
   };
+  const desenharAjDrive = () => {
+    const inf = Drive.info(); const el = $('#ajDrive'); if (!el) return;
+    el.innerHTML = inf.ligado ? `
+      <p>Conectado${inf.email ? ' como <b>' + esc(inf.email) + '</b>' : ''} · pasta <a href="${Drive.linkPasta()}" target="_blank" rel="noopener">${esc(inf.pastaNome || '2-FOTOVOLTAICO')}</a></p>
+      <p class="dica">Última sincronização: ${inf.ultimo ? new Date(inf.ultimo).toLocaleString('pt-BR') : 'ainda não'}${inf.erro ? ' · ⚠ ' + esc(inf.erro) : ''}</p>
+      <div class="linha-botoes"><button class="btn btn-prim" id="ajSinc">Sincronizar agora</button><button class="btn btn-perigo" id="ajDesc">Desconectar</button></div>`
+      : `<p class="dica">Guarde cada orçamento (dados, conta CPFL e proposta em PDF) numa pasta em eletrica ponte › 2-FOTOVOLTAICO e use o mesmo orçamento no computador e no tablet.</p><div class="linha-botoes"><button class="btn btn-prim" id="ajCon">☁ Conectar ao Google Drive</button></div>`;
+    if ($('#ajSinc')) $('#ajSinc').onclick = () => cliqueDrive();
+    if ($('#ajDesc')) $('#ajDesc').onclick = () => { if (confirm('Desconectar o Google Drive deste aparelho? Nada é apagado: os orçamentos continuam aqui e no Drive.')) { Drive.desconectar(); desenharAjDrive(); } };
+    if ($('#ajCon')) $('#ajCon').onclick = () => telaConectarDrive();
+  };
+  desenharAjDrive(); Drive.aoMudarStatus(() => { if (location.hash.includes('ajustes')) desenharAjDrive(); });
   if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then(p => { $('#infoArmaz').textContent = p ? '✓ Armazenamento protegido contra limpeza automática do navegador.' : 'O navegador pode limpar os dados se faltar espaço — por isso o backup é importante.'; });
 }
 
@@ -849,4 +969,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 window.addEventListener('beforeunload', salvarAgora);
 document.addEventListener('visibilitychange', () => { if (document.hidden) salvarAgora(); });
 carregarCidades().catch(() => {});
+$('#btnDrive').onclick = cliqueDrive;
+Drive.aoMudarStatus(desenharBotaoDrive); desenharBotaoDrive(Drive.info());
 rotear();
+if (Drive.info().conectado) sincronizarAgora(true).catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Drive.info().conectado) sincronizarAgora(true).catch(() => {}); });
+window.addEventListener('online', () => { if (Drive.info().conectado) sincronizarAgora(true).catch(() => {}); });

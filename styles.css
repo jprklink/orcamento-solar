@@ -189,7 +189,7 @@ details summary { cursor: pointer; color: var(--roxo); font-weight: 600; margin-
 .p-rodape { position: absolute; left: 16mm; right: 16mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 8pt; color: #7b8194; border-top: 1px solid #e3e4ea; padding-top: 5px; }
 /* capa */
 .capa { padding: 0; background: #fff; }
-.capa-faixa { position: absolute; inset: 0 0 auto 0; height: 128mm; background: linear-gradient(140deg, #3b2d6e 0%, #4b3a8a 60%, #d7141f 140%); clip-path: polygon(0 0, 100% 0, 100% 78%, 0 100%); }
+.capa-faixa { position: absolute; left: 0; top: 0; width: 210mm; height: 128mm; display: block; }
 .capa-sol { position: absolute; right: -18mm; top: 10mm; opacity: .9; }
 .capa-logo { position: absolute; left: 16mm; top: 14mm; height: 20mm; background: #fff; padding: 3mm 5mm; border-radius: 4mm; }
 .capa-txt { position: absolute; left: 16mm; right: 16mm; top: 52mm; color: #fff; }
@@ -323,3 +323,16 @@ body { overflow-x: hidden; }
 
 .r-inclui { font-size: 9pt; background: #f6f4fb; border-radius: 9px; padding: 8px 12px; margin: 8px 0; }
 .p-fiob td:nth-child(2) { text-align: left; }
+
+/* Drive */
+.btn-drive { font-size: 19px; position: relative; }
+.btn-drive.off { background: #eceef3; color: #8a8fa0; }
+.btn-drive.ok { background: #e5f5ec; color: var(--ok); }
+.btn-drive.ok::after { content: '✓'; position: absolute; right: 3px; bottom: 1px; font-size: 10px; font-weight: 800; }
+.btn-drive.aviso { background: var(--sol-2); color: #8a5a00; }
+.btn-drive.aviso::after { content: '!'; position: absolute; right: 5px; bottom: 1px; font-size: 11px; font-weight: 800; }
+.btn-drive.sinc { background: var(--roxo-2); color: var(--roxo); animation: pulsar 1s ease-in-out infinite; }
+@keyframes pulsar { 50% { opacity: .45; } }
+.link-drive { display: block; margin: 10px 0 0; font-weight: 600; color: var(--roxo); text-decoration: none; font-size: .92rem; }
+.render-pdf { position: fixed; left: -10000px; top: 0; width: 210mm; background: #fff; z-index: -1; }
+.render-pdf .pg { page-break-after: auto; }

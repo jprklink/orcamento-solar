@@ -1,7 +1,7 @@
 /* Service worker: guarda o app no aparelho para funcionar sem internet.
    Com internet busca sempre a versão nova (rede primeiro); sem internet usa a cópia guardada. */
-const CACHE = 'orcamento-solar-v1.3.0';
-const ARQUIVOS = ['./', './index.html', './styles.css', './calc.js', './graficos.js', './proposta.js', './conta.js', './pdf.min.mjs', './pdf.worker.min.mjs', './app.js', './cidades.json', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './maskable-512.png', './apple-touch-icon.png'];
+const CACHE = 'orcamento-solar-v1.4.0';
+const ARQUIVOS = ['./', './index.html', './styles.css', './calc.js', './graficos.js', './proposta.js', './conta.js', './drive.js', './pdfgen.js', './html2canvas.min.js', './jspdf.umd.min.js', './pdf.min.mjs', './pdf.worker.min.mjs', './app.js', './cidades.json', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)

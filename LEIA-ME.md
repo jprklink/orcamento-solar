@@ -18,10 +18,13 @@ Funciona no computador e no celular, também sem internet. Para instalar como ap
 5. **Proposta** — escolha quais opções entram e qual é a recomendada; PDF completo (5 páginas, com tabela comparativa) ou resumido (1 página) e resumo para WhatsApp.
 
 ## Onde ficam os dados
-Os orçamentos ficam **só no aparelho** (nada vai para o GitHub). Use *Ajustes → Baixar backup* com frequência e para passar para outro aparelho.
+Os orçamentos ficam no aparelho e, com o **Google Drive conectado** (botão ☁ no topo), também na pasta *eletrica ponte › 2-FOTOVOLTAICO*: uma pasta por orçamento com `orcamento.json`, a conta CPFL importada e o PDF da proposta. Entrando com a mesma conta Google no computador e no tablet, os orçamentos aparecem nos dois e as alterações sincronizam sozinhas (vale a versão salva por último). Nada vai para o GitHub.
+
+O login usa o projeto **eletrica-ponte-apps** do Google Cloud (conta eletricaponte@gmail.com), com permissão `drive.file`: o app só enxerga o que ele mesmo criou e a pasta escolhida. O app está em modo de teste no Google; para outra conta usar, adicione-a em Google Auth Platform › Público-alvo › Usuários de teste.
 
 ## Cálculos
 Conferidos com a planilha original (mesmo caso nos dois): dimensionamento, geração mensal, fluxo de caixa, TIR, VPL, payback e cenários dão o mesmo resultado. Arquivo `calc.js`.
 
 
+PDF da proposta gerado no aparelho com html2canvas e jsPDF (licença MIT, ver LICENSE-html2canvas.txt e LICENSE-jspdf.txt).
 Leitor de PDF: [pdf.js](https://github.com/mozilla/pdf.js) (Apache 2.0, ver LICENSE-pdfjs.txt), roda no próprio aparelho — a conta não é enviada para lugar nenhum.

@@ -63,7 +63,7 @@
 
     // 1 — capa
     h += `<section class="pg capa">
-      <div class="capa-faixa"></div>
+      <svg class="capa-faixa" viewBox="0 0 210 128" preserveAspectRatio="none"><defs><linearGradient id="gCapa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b2d6e"/><stop offset=".65" stop-color="#4b3a8a"/><stop offset="1.2" stop-color="#d7141f"/></linearGradient></defs><polygon points="0,0 210,0 210,100 0,128" fill="url(#gCapa)"/></svg>
       <div class="capa-sol">${icone('sol', SOL, 240)}</div>
       <img src="logo.png" class="capa-logo" alt="">
       <div class="capa-txt">
